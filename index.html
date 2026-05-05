@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>爬爬架设计器 v1</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; background: #1e1e1e; color: #ddd; }
+  #app { display: flex; height: 100vh; }
+  #canvas-wrap { flex: 1; position: relative; }
+  canvas { display: block; }
+  #sidebar { width: 320px; background: #232323; padding: 16px; overflow-y: auto; border-left: 1px solid #3a3a3a; }
+  h2 { margin: 0 0 4px; font-size: 16px; color: #fff; }
+  h3 { margin: 18px 0 8px; font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }
+  .sub { font-size: 12px; color: #888; margin-bottom: 12px; }
+  .bom { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .bom td, .bom th { padding: 6px 8px; border-bottom: 1px solid #333; text-align: left; }
+  .bom th { color: #888; font-weight: normal; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .bom td:last-child, .bom th:last-child { text-align: right; }
+  .bom tr.section td { color: #888; font-size: 11px; padding-top: 12px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: none; }
+  .hint { font-size: 12px; color: #888; line-height: 1.7; }
+  button { background: #2f2f2f; color: #ddd; border: 1px solid #444; padding: 7px 12px; border-radius: 5px; cursor: pointer; font-size: 13px; }
+  button:hover { background: #3a3a3a; border-color: #555; }
+  button.primary { background: #d97757; border-color: #d97757; color: #fff; }
+  button.primary:hover { background: #c66946; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .palette { display: flex; flex-direction: column; gap: 4px; }
+  .pbtn { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #2a2a2a; border: 1px solid #3a3a3a; border-radius: 5px; cursor: pointer; color: #ddd; font-size: 13px; text-align: left; }
+  .pbtn:hover { background: #333; border-color: #4a4a4a; }
+  .pbtn.active { background: #d97757; border-color: #d97757; color: #fff; }
+  .pbtn .meta { margin-left: auto; font-size: 11px; opacity: 0.7; }
+  .color-row { display: flex; gap: 6px; }
+  .cbtn { flex: 1; padding: 8px; background: #2a2a2a; border: 1px solid #3a3a3a; border-radius: 5px; cursor: pointer; color: #ddd; font-size: 13px; }
+  .cbtn.active { border-color: #d97757; box-shadow: 0 0 0 1px #d97757; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; margin-right: 6px; border: 1px solid #555; }
+  #hud { position: absolute; left: 12px; top: 12px; background: rgba(0,0,0,0.55); padding: 10px 14px; border-radius: 6px; font-size: 12px; line-height: 1.7; color: #ccc; backdrop-filter: blur(6px); max-width: 280px; }
+  #hud b { color: #fff; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvas-wrap">
+    <div id="hud">
+      <div><b>左/右键拖动</b>　旋转 / 平移</div>
+      <div><b>触摸板</b>　两指上下 / pinch 缩放</div>
+      <div><b>点绿色端口</b>　按当前选中件延伸</div>
+      <div><b>左键点节点</b>　选中（<b>R</b> 切换朝向 · <b>Esc</b> 取消）</div>
+      <div><b>右键节点 / 杆</b>　删除</div>
+    </div>
+  </div>
+  <div id="sidebar">
+    <h2>爬爬架设计器</h2>
+    <div class="sub">v1 · 多连接件 + 黑白杆</div>
+
+    <h3>当前连接件</h3>
+    <div class="palette" id="palette"></div>
+
+    <h3>下一根杆颜色</h3>
+    <div class="color-row">
+      <button class="cbtn active" data-color="black"><span class="swatch" style="background:#1a1a1a"></span>黑</button>
+      <button class="cbtn" data-color="white"><span class="swatch" style="background:#eeeae0"></span>白</button>
+    </div>
+
+    <h3>设计文件</h3>
+    <div class="row">
+      <button id="save">保存 .json</button>
+      <button id="load">载入 .json</button>
+    </div>
+    <input type="file" id="load-input" accept="application/json,.json" style="display:none">
+
+    <h3>操作</h3>
+    <div class="row">
+      <button id="reset">重置</button>
+      <button id="export" class="primary">导出 BOM (CSV)</button>
+    </div>
+
+    <h3>定稿优化</h3>
+    <div class="row">
+      <button id="optimize" style="flex:1">一键替换最小连接件</button>
+      <button id="undo-optimize" style="display:none">撤销</button>
+    </div>
+    <div class="hint" style="margin-top:8px">
+      建议先全用六向接头自由设计，定稿时点这里 —— 每个节点会被替换为"刚好够用"的最小连接件，节点位置和现有杆都不变。
+    </div>
+
+    <h3>BOM</h3>
+    <table class="bom" id="bom"></table>
+
+    <h3>说明</h3>
+    <div class="hint">
+      新放置的节点会自动旋转，使某个端口对准你点击的方向；选中节点后按 <b>R</b> 切换其它有效朝向。零件库定义在脚本顶部 <code>CONNECTORS</code>，可直接编辑。
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============================================================
+// Catalog（可直接编辑）
+// ============================================================
+const STEP = 1;            // 标准杆中心间距（米）
+const NODE_RADIUS = 0.10;
+const STUB_LEN = 0.06;
+const STUB_RADIUS = 0.03;
+const BAR_RADIUS = 0.025;
+const SOCKET_RADIUS = 0.045;
+
+const DIR_VEC = {
+  '+x': new THREE.Vector3( 1, 0, 0),
+  '-x': new THREE.Vector3(-1, 0, 0),
+  '+y': new THREE.Vector3( 0, 1, 0),
+  '-y': new THREE.Vector3( 0,-1, 0),
+  '+z': new THREE.Vector3( 0, 0, 1),
+  '-z': new THREE.Vector3( 0, 0,-1),
+};
+
+// 每种连接件 = 6 轴方向的子集。可任意增删改名。
+const CONNECTORS = [
+  { id: 'six',     name: '六向接头',      sockets: ['+x','-x','+y','-y','+z','-z'] },
+  { id: 'five-up', name: '五向·顶',       sockets: ['+x','-x','+z','-z','+y'] },
+  { id: 'five-dn', name: '五向·底',       sockets: ['+x','-x','+z','-z','-y'] },
+  { id: 'four-h',  name: '四向·水平十字', sockets: ['+x','-x','+z','-z'] },
+  { id: 'four-tv', name: '四向·T 加立柱', sockets: ['+x','-x','+z','-y'] },
+  { id: 'three-c', name: '三向·墙角',     sockets: ['+x','+y','+z'] },
+  { id: 'three-t', name: '三向·T 形',     sockets: ['+x','-x','+z'] },
+  { id: 'two-s',   name: '二向·直通',     sockets: ['+x','-x'] },
+  { id: 'two-l',   name: '二向·90° 弯',   sockets: ['+x','+z'] },
+  { id: 'cap',     name: '端帽',          sockets: ['+x'] },
+];
+
+const BAR_COLORS = {
+  black: { hex: 0x1a1a1a, label: '黑' },
+  white: { hex: 0xeeeae0, label: '白' },
+};
+
+// ============================================================
+// 场景
+// ============================================================
+const wrap = document.getElementById('canvas-wrap');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x161616);
+
+const camera = new THREE.PerspectiveCamera(50, wrap.clientWidth / wrap.clientHeight, 0.1, 200);
+camera.position.set(3, 2.5, 3.5);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.zoomSpeed = 2.5;
+controls.zoomToCursor = true;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+keyLight.position.set(5, 10, 7);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x88aaff, 0.3);
+rimLight.position.set(-5, 4, -6);
+scene.add(rimLight);
+
+scene.add(new THREE.GridHelper(20, 20, 0x444444, 0x2a2a2a));
+scene.add(new THREE.AxesHelper(0.5));
+
+// ============================================================
+// 几何 + 材质
+// ============================================================
+const bodyGeom = new THREE.SphereGeometry(NODE_RADIUS, 28, 18);
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4, metalness: 0.3 });
+const bodyMatSelected = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4, metalness: 0.3, emissive: 0xd97757, emissiveIntensity: 0.55 });
+const stubGeom = new THREE.CylinderGeometry(STUB_RADIUS, STUB_RADIUS, STUB_LEN, 14);
+const socketGeom = new THREE.SphereGeometry(SOCKET_RADIUS, 14, 10);
+const socketMat = new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x1a3a22, transparent: true, opacity: 0.85 });
+const socketHotMat = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0x554400 });
+const barMatByColor = {
+  black: new THREE.MeshStandardMaterial({ color: BAR_COLORS.black.hex, roughness: 0.45, metalness: 0.55 }),
+  white: new THREE.MeshStandardMaterial({ color: BAR_COLORS.white.hex, roughness: 0.7, metalness: 0.05 }),
+};
+
+// ============================================================
+// 24 个正交旋转
+// ============================================================
+const ROTATIONS = (() => {
+  const list = [];
+  const seen = new Set();
+  const half = Math.PI / 2;
+  const norm = (arr) => {
+    for (let i = 3; i >= 0; i--) {
+      if (Math.abs(arr[i]) < 1e-4) continue;
+      return arr[i] > 0 ? arr : arr.map(v => -v);
+    }
+    return arr;
+  };
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++)
+      for (let k = 0; k < 4; k++) {
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(i*half, j*half, k*half));
+        const r = v => Math.round(v * 1e4) / 1e4;
+        const arr = norm([r(q.x), r(q.y), r(q.z), r(q.w)]);
+        const key = arr.join(',');
+        if (!seen.has(key)) { seen.add(key); list.push(q); }
+      }
+  return list;
+})();
+console.assert(ROTATIONS.length === 24, `expected 24 rotations, got ${ROTATIONS.length}`);
+
+// 找到一个旋转，使得连接件的某个 socket 经旋转后等于 incomingDir（世界系）
+function findRotationForIncoming(connector, incomingDir) {
+  for (let i = 0; i < ROTATIONS.length; i++) {
+    for (const code of connector.sockets) {
+      const w = DIR_VEC[code].clone().applyQuaternion(ROTATIONS[i]);
+      if (w.distanceTo(incomingDir) < 1e-3) return i;
+    }
+  }
+  return -1;
+}
+
+// ============================================================
+// 状态
+// ============================================================
+const state = {
+  nodes: new Map(), // id -> { id, position, connectorId, rotation, bodyGroup, socketGroup }
+  bars: new Map(),  // id -> { id, fromId, toId, length, color, mesh }
+  nextId: 1,
+};
+const uid = () => state.nextId++;
+const getConnector = id => CONNECTORS.find(c => c.id === id);
+
+let activeConnectorId = 'six';
+let activeBarColor = 'black';
+let selectedNodeId = null;
+
+function setSelected(id) {
+  if (selectedNodeId === id) return;
+  if (selectedNodeId !== null) {
+    const old = state.nodes.get(selectedNodeId);
+    if (old) old.bodyGroup.traverse(o => { if (o.isMesh) o.material = bodyMat; });
+  }
+  selectedNodeId = id;
+  if (id !== null) {
+    const n = state.nodes.get(id);
+    if (n) n.bodyGroup.traverse(o => { if (o.isMesh) o.material = bodyMatSelected; });
+  }
+}
+
+// 给定旋转，返回该连接件 socket 朝向集合的稳定 key（用于去重）
+function rotationKey(connector, rotation) {
+  return connector.sockets
+    .map(c => {
+      const v = DIR_VEC[c].clone().applyQuaternion(rotation);
+      return [Math.round(v.x*10)/10, Math.round(v.y*10)/10, Math.round(v.z*10)/10].join(',');
+    })
+    .sort()
+    .join('|');
+}
+
+// 节点当前已被杆占用的方向（世界系）—— 切换朝向时必须每个方向仍有 socket
+function getNodeConstraints(node) {
+  const out = [];
+  for (const b of state.bars.values()) {
+    if (b.fromId === node.id) {
+      out.push(state.nodes.get(b.toId).position.clone().sub(node.position).normalize());
+    } else if (b.toId === node.id) {
+      out.push(state.nodes.get(b.fromId).position.clone().sub(node.position).normalize());
+    }
+  }
+  return out;
+}
+
+// 该节点视觉上独特、且能保留所有现有杆的旋转列表
+function getValidRotations(node) {
+  const conn = getConnector(node.connectorId);
+  const constraints = getNodeConstraints(node);
+  const seen = new Set();
+  const valid = [];
+  for (const r of ROTATIONS) {
+    const ws = conn.sockets.map(c => DIR_VEC[c].clone().applyQuaternion(r));
+    const ok = constraints.every(d => ws.some(s => s.distanceTo(d) < 1e-3));
+    if (!ok) continue;
+    const k = rotationKey(conn, r);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    valid.push(r);
+  }
+  return valid;
+}
+
+function applyRotation(node, newRotation) {
+  const isSelected = (selectedNodeId === node.id);
+  node.rotation.copy(newRotation);
+  scene.remove(node.bodyGroup);
+  scene.remove(node.socketGroup);
+  node.bodyGroup = buildBodyGroup(getConnector(node.connectorId), newRotation, node.id);
+  node.bodyGroup.position.copy(node.position);
+  scene.add(node.bodyGroup);
+  node.socketGroup = buildSocketGroup(node);
+  scene.add(node.socketGroup);
+  refreshSockets();
+  if (isSelected) node.bodyGroup.traverse(o => { if (o.isMesh) o.material = bodyMatSelected; });
+}
+
+function rotateSelectedNode() {
+  if (selectedNodeId === null) return;
+  const node = state.nodes.get(selectedNodeId);
+  if (!node) return;
+  const conn = getConnector(node.connectorId);
+  const valid = getValidRotations(node);
+  if (valid.length <= 1) { flashHud('当前没有其它可用朝向'); return; }
+  const currentKey = rotationKey(conn, node.rotation);
+  const idx = valid.findIndex(r => rotationKey(conn, r) === currentKey);
+  applyRotation(node, valid[(idx + 1) % valid.length]);
+}
+
+// ============================================================
+// 定稿优化：替换为刚好够用的最小连接件
+// ============================================================
+// 给定节点已被占用的方向集合，找 sockets 数最少且能容纳这些方向的连接件 + 旋转
+function findBestConnector(constraints) {
+  const sorted = [...CONNECTORS].sort((a, b) => a.sockets.length - b.sockets.length);
+  for (const c of sorted) {
+    if (c.sockets.length < constraints.length) continue;
+    for (const r of ROTATIONS) {
+      const ws = c.sockets.map(s => DIR_VEC[s].clone().applyQuaternion(r));
+      const ok = constraints.every(d => ws.some(s => s.distanceTo(d) < 1e-3));
+      if (ok) return { connectorId: c.id, rotation: r };
+    }
+  }
+  return null;
+}
+
+let preOptimizeSnapshot = null;
+
+function optimizeAllNodes() {
+  preOptimizeSnapshot = new Map();
+  for (const n of state.nodes.values()) {
+    preOptimizeSnapshot.set(n.id, { connectorId: n.connectorId, rotation: n.rotation.clone() });
+  }
+  let replaced = 0, orphan = 0, noMatch = 0;
+  for (const node of state.nodes.values()) {
+    const constraints = getNodeConstraints(node);
+    if (constraints.length === 0) { orphan++; continue; }
+    const best = findBestConnector(constraints);
+    if (!best) { noMatch++; continue; }
+    if (best.connectorId === node.connectorId) continue;
+    node.connectorId = best.connectorId;
+    applyRotation(node, best.rotation);
+    replaced++;
+  }
+  updateBOM();
+  document.getElementById('undo-optimize').style.display = '';
+  let msg = `优化完成：替换 ${replaced}`;
+  if (orphan) msg += `，${orphan} 个孤立节点保留`;
+  if (noMatch) msg += `，${noMatch} 个无匹配连接件`;
+  flashHud(msg);
+}
+
+function undoOptimize() {
+  if (!preOptimizeSnapshot) return;
+  for (const [id, snap] of preOptimizeSnapshot) {
+    const n = state.nodes.get(id);
+    if (!n) continue;
+    if (n.connectorId !== snap.connectorId || !n.rotation.equals(snap.rotation)) {
+      n.connectorId = snap.connectorId;
+      applyRotation(n, snap.rotation);
+    }
+  }
+  preOptimizeSnapshot = null;
+  document.getElementById('undo-optimize').style.display = 'none';
+  updateBOM();
+  flashHud('已撤销优化');
+}
+
+// ============================================================
+// 节点 / 杆构建
+// ============================================================
+function buildBodyGroup(connector, rotation, nodeId) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(bodyGeom, bodyMat);
+  body.userData = { kind: 'node', id: nodeId };
+  group.add(body);
+  for (const code of connector.sockets) {
+    const dir = DIR_VEC[code];
+    const stub = new THREE.Mesh(stubGeom, bodyMat);
+    stub.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    stub.position.copy(dir).multiplyScalar(NODE_RADIUS + STUB_LEN/2 - 0.005);
+    stub.userData = { kind: 'node', id: nodeId };
+    group.add(stub);
+  }
+  group.quaternion.copy(rotation);
+  return group;
+}
+
+function buildSocketGroup(node) {
+  const g = new THREE.Group();
+  g.position.copy(node.position);
+  const connector = getConnector(node.connectorId);
+  for (const code of connector.sockets) {
+    const worldDir = DIR_VEC[code].clone().applyQuaternion(node.rotation);
+    const s = new THREE.Mesh(socketGeom, socketMat);
+    s.position.copy(worldDir).multiplyScalar(NODE_RADIUS + STUB_LEN + 0.04);
+    s.userData = { kind: 'socket', nodeId: node.id, dir: worldDir };
+    g.add(s);
+  }
+  return g;
+}
+
+function addNode(position, connectorId, rotation) {
+  const id = uid();
+  const node = { id, position: position.clone(), connectorId, rotation: rotation.clone() };
+  node.bodyGroup = buildBodyGroup(getConnector(connectorId), rotation, id);
+  node.bodyGroup.position.copy(position);
+  scene.add(node.bodyGroup);
+  node.socketGroup = buildSocketGroup(node);
+  scene.add(node.socketGroup);
+  state.nodes.set(id, node);
+  refreshSockets();
+  updateBOM();
+  return id;
+}
+
+function addBar(fromId, toId, color) {
+  for (const b of state.bars.values()) {
+    if ((b.fromId === fromId && b.toId === toId) || (b.fromId === toId && b.toId === fromId)) return b.id;
+  }
+  const a = state.nodes.get(fromId).position;
+  const b = state.nodes.get(toId).position;
+  const fullLen = a.distanceTo(b);
+  const visibleLen = Math.max(0.05, fullLen - 2 * (NODE_RADIUS + STUB_LEN));
+  const id = uid();
+  const geom = new THREE.CylinderGeometry(BAR_RADIUS, BAR_RADIUS, visibleLen, 14);
+  const mesh = new THREE.Mesh(geom, barMatByColor[color]);
+  mesh.position.copy(a).add(b).multiplyScalar(0.5);
+  const dir = b.clone().sub(a).normalize();
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  mesh.userData = { kind: 'bar', id };
+  scene.add(mesh);
+  state.bars.set(id, { id, fromId, toId, length: fullLen, color, mesh });
+  refreshSockets();
+  updateBOM();
+  return id;
+}
+
+function deleteNode(id) {
+  const n = state.nodes.get(id);
+  if (!n) return;
+  for (const [bid, b] of [...state.bars]) {
+    if (b.fromId === id || b.toId === id) deleteBar(bid, false);
+  }
+  scene.remove(n.bodyGroup);
+  scene.remove(n.socketGroup);
+  state.nodes.delete(id);
+  refreshSockets();
+  updateBOM();
+}
+
+function deleteBar(id, refresh = true) {
+  const b = state.bars.get(id);
+  if (!b) return;
+  scene.remove(b.mesh);
+  b.mesh.geometry.dispose();
+  state.bars.delete(id);
+  if (refresh) { refreshSockets(); updateBOM(); }
+}
+
+// 端口被遮挡当且仅当：node 与目标位置之间已经有一根杆
+// （只看是否有杆，不看目标位置是否有别的节点 —— 修复闭合 bug）
+function refreshSockets() {
+  for (const node of state.nodes.values()) {
+    for (const s of node.socketGroup.children) {
+      const target = node.position.clone().add(s.userData.dir.clone().multiplyScalar(STEP));
+      let blocked = false;
+      for (const b of state.bars.values()) {
+        const a = state.nodes.get(b.fromId).position;
+        const c = state.nodes.get(b.toId).position;
+        if ((a.distanceTo(node.position) < 1e-3 && c.distanceTo(target) < 1e-3) ||
+            (c.distanceTo(node.position) < 1e-3 && a.distanceTo(target) < 1e-3)) {
+          blocked = true; break;
+        }
+      }
+      s.visible = !blocked;
+    }
+  }
+}
+
+// ============================================================
+// 交互
+// ============================================================
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let hoveredSocket = null;
+let downPos = null;
+const CLICK_THRESHOLD = 4;
+
+function setPointer(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function pick() {
+  raycaster.setFromCamera(pointer, camera);
+  const all = [];
+  for (const n of state.nodes.values()) {
+    n.bodyGroup.traverse(o => { if (o.isMesh) all.push(o); });
+    for (const s of n.socketGroup.children) if (s.visible) all.push(s);
+  }
+  for (const b of state.bars.values()) all.push(b.mesh);
+  return raycaster.intersectObjects(all, false)[0] || null;
+}
+
+function findNodeAt(pos) {
+  for (const n of state.nodes.values()) if (n.position.distanceTo(pos) < 1e-3) return n;
+  return null;
+}
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  setPointer(e);
+  const hit = pick();
+  if (hoveredSocket && (!hit || hit.object !== hoveredSocket)) {
+    hoveredSocket.material = socketMat;
+    hoveredSocket = null;
+  }
+  if (hit && hit.object.userData.kind === 'socket' && hit.object !== hoveredSocket) {
+    hoveredSocket = hit.object;
+    hoveredSocket.material = socketHotMat;
+  }
+  renderer.domElement.style.cursor = hit ? 'pointer' : 'default';
+});
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downPos = { x: e.clientX, y: e.clientY, button: e.button };
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!downPos || downPos.button !== e.button) return;
+  const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > CLICK_THRESHOLD;
+  downPos = null;
+  if (moved) return;
+
+  setPointer(e);
+  const hit = pick();
+  if (!hit) {
+    if (e.button === 0) setSelected(null);
+    return;
+  }
+  const ud = hit.object.userData;
+
+  if (e.button === 0 && ud.kind === 'socket') {
+    const fromNode = state.nodes.get(ud.nodeId);
+    const dir = ud.dir;
+    const newPos = fromNode.position.clone().add(dir.clone().multiplyScalar(STEP));
+    let target = findNodeAt(newPos);
+    let createdNew = false;
+    if (!target) {
+      const connector = getConnector(activeConnectorId);
+      const incoming = dir.clone().negate();
+      const rotIdx = findRotationForIncoming(connector, incoming);
+      if (rotIdx === -1) {
+        flashHud(`【${connector.name}】没有方向能接入这条杆`);
+        return;
+      }
+      const id = addNode(newPos, activeConnectorId, ROTATIONS[rotIdx]);
+      target = state.nodes.get(id);
+      createdNew = true;
+    } else {
+      const tConn = getConnector(target.connectorId);
+      const ok = tConn.sockets.some(code =>
+        DIR_VEC[code].clone().applyQuaternion(target.rotation).distanceTo(dir.clone().negate()) < 1e-3);
+      if (!ok) {
+        flashHud(`目标【${tConn.name}】在该方向没有端口`);
+        return;
+      }
+    }
+    addBar(fromNode.id, target.id, activeBarColor);
+    if (hoveredSocket) { hoveredSocket.material = socketMat; hoveredSocket = null; }
+    if (createdNew) setSelected(target.id);
+  } else if (e.button === 0 && ud.kind === 'node') {
+    setSelected(ud.id);
+  } else if (e.button === 0 && ud.kind === 'bar') {
+    setSelected(null);
+  } else if (e.button === 2) {
+    if (ud.kind === 'node') {
+      if (selectedNodeId === ud.id) selectedNodeId = null;
+      deleteNode(ud.id);
+    } else if (ud.kind === 'bar') {
+      deleteBar(ud.id);
+    }
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'r' || e.key === 'R') {
+    if (selectedNodeId !== null) {
+      e.preventDefault();
+      rotateSelectedNode();
+    }
+  } else if (e.key === 'Escape') {
+    setSelected(null);
+  }
+});
+
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+let hudFlashTimer = null;
+let hudOriginal = null;
+function flashHud(msg) {
+  const hud = document.getElementById('hud');
+  if (hudOriginal === null) hudOriginal = hud.innerHTML;
+  hud.innerHTML = `<div style="color:#fde047"><b>${msg}</b></div>`;
+  clearTimeout(hudFlashTimer);
+  hudFlashTimer = setTimeout(() => { hud.innerHTML = hudOriginal; hudOriginal = null; }, 1600);
+}
+
+// ============================================================
+// UI
+// ============================================================
+const paletteEl = document.getElementById('palette');
+function renderPalette() {
+  paletteEl.innerHTML = '';
+  for (const c of CONNECTORS) {
+    const btn = document.createElement('button');
+    btn.className = 'pbtn' + (c.id === activeConnectorId ? ' active' : '');
+    btn.innerHTML = `<span>${c.name}</span><span class="meta">${c.sockets.length} 向</span>`;
+    btn.addEventListener('click', () => { activeConnectorId = c.id; renderPalette(); });
+    paletteEl.appendChild(btn);
+  }
+}
+renderPalette();
+
+document.querySelectorAll('.cbtn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activeBarColor = btn.dataset.color;
+    document.querySelectorAll('.cbtn').forEach(b => b.classList.toggle('active', b === btn));
+  });
+});
+
+function updateBOM() {
+  const connectorCounts = new Map();
+  for (const n of state.nodes.values()) {
+    connectorCounts.set(n.connectorId, (connectorCounts.get(n.connectorId) || 0) + 1);
+  }
+  const barCounts = new Map();
+  for (const b of state.bars.values()) {
+    const k = `${b.length.toFixed(2)}|${b.color}`;
+    barCounts.set(k, (barCounts.get(k) || 0) + 1);
+  }
+  const rows = [];
+  rows.push('<tr class="section"><td colspan="3">连接件</td></tr>');
+  if (connectorCounts.size === 0) {
+    rows.push('<tr><td colspan="3" style="color:#555">—</td></tr>');
+  } else {
+    for (const c of CONNECTORS) {
+      const n = connectorCounts.get(c.id);
+      if (!n) continue;
+      rows.push(`<tr><td>${c.name}</td><td>${c.sockets.length} 向</td><td>${n}</td></tr>`);
+    }
+  }
+  rows.push('<tr class="section"><td colspan="3">杆</td></tr>');
+  if (barCounts.size === 0) {
+    rows.push('<tr><td colspan="3" style="color:#555">—</td></tr>');
+  } else {
+    for (const [k, n] of [...barCounts.entries()].sort()) {
+      const [len, color] = k.split('|');
+      const swatch = `<span class="swatch" style="background:${color === 'black' ? '#1a1a1a' : '#eeeae0'}"></span>`;
+      rows.push(`<tr><td>${swatch}${BAR_COLORS[color].label}色杆</td><td>${len} m</td><td>${n}</td></tr>`);
+    }
+  }
+  document.getElementById('bom').innerHTML = rows.join('');
+}
+
+function clearAll() {
+  selectedNodeId = null;
+  preOptimizeSnapshot = null;
+  document.getElementById('undo-optimize').style.display = 'none';
+  for (const n of state.nodes.values()) {
+    scene.remove(n.bodyGroup);
+    scene.remove(n.socketGroup);
+  }
+  for (const b of state.bars.values()) {
+    scene.remove(b.mesh);
+    b.mesh.geometry.dispose();
+  }
+  state.nodes.clear();
+  state.bars.clear();
+}
+
+document.getElementById('reset').addEventListener('click', () => {
+  clearAll();
+  addNode(new THREE.Vector3(0, 0, 0), 'six', new THREE.Quaternion());
+});
+
+document.getElementById('optimize').addEventListener('click', optimizeAllNodes);
+document.getElementById('undo-optimize').addEventListener('click', undoOptimize);
+
+// ============================================================
+// 保存 / 载入
+// ============================================================
+function exportDesign() {
+  const data = {
+    version: 1,
+    step: STEP,
+    catalog: CONNECTORS,
+    nodes: [...state.nodes.values()].map(n => ({
+      id: n.id,
+      position: [n.position.x, n.position.y, n.position.z],
+      connectorId: n.connectorId,
+      rotation: [n.rotation.x, n.rotation.y, n.rotation.z, n.rotation.w],
+    })),
+    bars: [...state.bars.values()].map(b => ({
+      fromId: b.fromId,
+      toId: b.toId,
+      color: b.color,
+    })),
+    camera: {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: [controls.target.x, controls.target.y, controls.target.z],
+    },
+  };
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `crawler-${ts}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importDesign(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { flashHud('JSON 解析失败'); return; }
+  if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.bars)) {
+    flashHud('文件格式不对'); return;
+  }
+  clearAll();
+  const idMap = new Map();
+  let unknown = 0;
+  for (const n of data.nodes) {
+    let cid = n.connectorId;
+    if (!getConnector(cid)) { cid = 'six'; unknown++; }
+    const pos = new THREE.Vector3(...n.position);
+    const rot = new THREE.Quaternion(...n.rotation);
+    const newId = addNode(pos, cid, rot);
+    idMap.set(n.id, newId);
+  }
+  for (const b of data.bars) {
+    const f = idMap.get(b.fromId), t = idMap.get(b.toId);
+    if (f === undefined || t === undefined) continue;
+    addBar(f, t, b.color || 'black');
+  }
+  if (data.camera && data.camera.position && data.camera.position.length === 3) {
+    camera.position.set(...data.camera.position);
+    if (data.camera.target && data.camera.target.length === 3) controls.target.set(...data.camera.target);
+    controls.update();
+  }
+  let msg = `已载入 ${data.nodes.length} 节点 / ${data.bars.length} 杆`;
+  if (unknown) msg += `（${unknown} 个未知连接件 → 六向）`;
+  flashHud(msg);
+}
+
+document.getElementById('save').addEventListener('click', exportDesign);
+document.getElementById('load').addEventListener('click', () => document.getElementById('load-input').click());
+document.getElementById('load-input').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => importDesign(reader.result);
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+// 拖文件到窗口直接载入
+window.addEventListener('dragover', (e) => { e.preventDefault(); });
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => importDesign(reader.result);
+  reader.readAsText(file);
+});
+
+document.getElementById('export').addEventListener('click', () => {
+  const lines = ['类别,名称,规格,数量'];
+  const cc = new Map();
+  for (const n of state.nodes.values()) cc.set(n.connectorId, (cc.get(n.connectorId) || 0) + 1);
+  for (const c of CONNECTORS) {
+    const n = cc.get(c.id);
+    if (n) lines.push(`连接件,${c.name},${c.sockets.length}向,${n}`);
+  }
+  const bc = new Map();
+  for (const b of state.bars.values()) {
+    const k = `${b.length.toFixed(2)}|${b.color}`;
+    bc.set(k, (bc.get(k) || 0) + 1);
+  }
+  for (const [k, n] of [...bc.entries()].sort()) {
+    const [len, color] = k.split('|');
+    lines.push(`杆,${BAR_COLORS[color].label}色杆,${len}m,${n}`);
+  }
+  const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'bom.csv'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+// ============================================================
+// Init
+// ============================================================
+addNode(new THREE.Vector3(0, 0, 0), 'six', new THREE.Quaternion());
+
+(function loop() {
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})();
+
+window.addEventListener('resize', () => {
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
+</script>
+</body>
+</html>
